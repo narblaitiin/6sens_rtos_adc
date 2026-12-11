@@ -14,6 +14,7 @@
 };
 
 /* enable the corresponding ADC, with the correct configuration */
+/* ADC Sensor ; U401 Pin 11 ; P0.02/AIN0 */
 &adc {
 	#address-cells = <1>;
 	#size-cells = <0>;

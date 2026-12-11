@@ -25,6 +25,6 @@
 int8_t app_eeprom_init(const struct device *dev);
 int8_t app_eeprom_write(const struct device *dev, const uint8_t *data, size_t length);
 int8_t app_eeprom_read(const struct device *dev, uint8_t *data, size_t length);
-int8_t app_eeprom_handler(const struct device *dev);
+int8_t app_eeprom_handler(const struct device *dev, int16_t value);
 
 #endif /* APP_EEPROM_H */

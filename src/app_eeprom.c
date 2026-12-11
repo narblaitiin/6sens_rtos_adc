@@ -5,10 +5,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-//  ========== includes ====================================================================
+//  ========== includes ===================================================================
 #include "app_eeprom.h"
+#include <stdbool.h>
 
-//  ========== app_eeprom_init =============================================================
+//  ========== app_eeprom_init ============================================================
 int8_t app_eeprom_init(const struct device *dev)
 {
 	// check if the EEPROM device is ready
@@ -18,7 +19,7 @@ int8_t app_eeprom_init(const struct device *dev)
 	}
 
 	// erase the data storage partition
-	int8_t ret = flash_erase(dev, SPI_FLASH_OFFSET, SPI_FLASH_SECTOR_SIZE*SPI_FLASH_SECTOR_NB);
+	int ret = flash_erase(dev, SPI_FLASH_OFFSET, SPI_FLASH_SECTOR_SIZE*SPI_FLASH_SECTOR_NB);
 	if (ret != 0){
 		printf("MX25R64 flash erase failed. error: %d\n", ret);
 		return -1;
@@ -28,11 +29,11 @@ int8_t app_eeprom_init(const struct device *dev)
 	return 1;
 }
 
-//  ========== app_eeprom_write ============================================================
+//  ========== app_eeprom_write ===========================================================
 // write data to EEPROM
 int8_t app_eeprom_write(const struct device *dev, const uint8_t *data, size_t length)
 {
-    int8_t ret = flash_write(dev, SPI_FLASH_OFFSET, data, length);
+    int ret = flash_write(dev, SPI_FLASH_OFFSET, data, length);
     if (ret != 0) {
         printk("error writing data. Error: %d\n", ret);
         return -1;
@@ -41,7 +42,7 @@ int8_t app_eeprom_write(const struct device *dev, const uint8_t *data, size_t le
     return 0;
 }
 
-//  ========== app_rom_read ================================================================
+//  ========== app_rom_read ===============================================================
 // read data from EEPROM
 int8_t app_eeprom_read(const struct device *dev, uint8_t *data, size_t length)
 {
@@ -54,43 +55,46 @@ int8_t app_eeprom_read(const struct device *dev, uint8_t *data, size_t length)
     return 0;
 }
 
-//  ======== app_rom_handler ===============================================================
-int8_t app_eeprom_handler(const struct device *dev)
+//  ======== app_rom_handler ==============================================================
+int8_t app_eeprom_handler(const struct device *dev, int16_t value)
 {
-    uint8_t buffer[2*MAX_RECORDS] = {0};        // enough space for tADC data
-    int16_t adc_data[MAX_RECORDS] = {0};
+    // collect four successive averages, then test the flash once
+    enum { TEST_COUNT = 4 };
+    static uint8_t buffer[2 * TEST_COUNT] __aligned(4);
+    static uint8_t read_buffer[sizeof(buffer)] __aligned(4);
+    static uint8_t count;
+    static bool finished;
 
-    if (!device_is_ready(dev)) {
-        printk("%s: device is not ready\n", dev->name);
+    if (finished) {
+        return 0;
+    }
+
+    buffer[2 * count] = (uint16_t)value >> 8;
+    buffer[2 * count + 1] = (uint16_t)value & 0xFF;
+    if (++count < TEST_COUNT) {
+        return 0;
+    }
+    finished = true;
+
+    // the sector was erased once by app_eeprom_init()
+    if (app_eeprom_write(dev, buffer, sizeof(buffer)) != 0 ||
+        app_eeprom_read(dev, read_buffer, sizeof(read_buffer)) != 0) {
+        printk("MX25R64 test: FAIL (write/read error)\n");
         return -1;
     }
 
-    // get ADC data and serialize it into the buffer
-    for (int i = 0; i < MAX_RECORDS; i++) {
-        adc_data[i] = app_nrf52_get_adc();
-        buffer[i * 2] = (adc_data[i] >> 8) & 0xFF;     // high byte
-        buffer[i * 2 + 1] = adc_data[i] & 0xFF;        // low byte
+    bool passed = true;
+    for (int i = 0; i < TEST_COUNT; i++) {
+        int16_t expected = (int16_t)(((uint16_t)buffer[2 * i] << 8) |
+                                     buffer[2 * i + 1]);
+        int16_t actual = (int16_t)(((uint16_t)read_buffer[2 * i] << 8) |
+                                   read_buffer[2 * i + 1]);
+        bool match = (expected == actual);
+        passed = passed && match;
+        printk("Flash [%d]: written=%d mV, read=%d mV: %s\n",
+               i, (int)expected, (int)actual, match ? "OK" : "FAIL");
     }
-
-    // write buffer to EEPROM
-    if (app_eeprom_write(dev, buffer, sizeof(buffer)) != 0) {
-        return -1;
-    }
-
-    k_sleep(K_MSEC(2000));
-
-    // read back and verify
-    uint8_t read_buffer[256] = {0};
-    if (app_eeprom_read(dev, read_buffer, sizeof(read_buffer)) != 0) {
-        return -1;
-    }
-
-    // deserialize and print ADC data
-    for (int i = 0; i < MAX_RECORDS; i++) {
-        int16_t read_adc = (read_buffer[i * 2] << 8) | read_buffer[i * 2 + 1];
-        printk("read ADC value [%d]: %d\n", i, read_adc);
-    }
-    return 0;
+    printk("MX25R64 test: %s (4 averages, 8 bytes)\n",
+           passed ? "PASS" : "FAIL");
+    return passed ? 0 : -1;
 }
-
-

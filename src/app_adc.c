@@ -8,7 +8,7 @@
 //  ========== includes ====================================================================
 #include "app_adc.h"
 
-//  ========== globals =====================================================================
+//  ========== globals ====================================================================
 // ADC buffer to store raw ADC readings
 int16_t buf;
 
@@ -20,12 +20,13 @@ static struct adc_sequence sequence = {
     .channels = 0,
 	.buffer = &buf,
 	.buffer_size = sizeof(buf),
+    .calibrate = true,
 };
 
-//  ========== app_nrf52_adc_init ==========================================================
+//  ========== app_nrf52_adc_init =========================================================
 int8_t app_nrf52_adc_init()
 {
-    int8_t ret;
+    int ret;
 
     // verify if the ADC is ready for operation
     if (!adc_is_ready_dt(&adc_channel)) {
@@ -49,11 +50,12 @@ int8_t app_nrf52_adc_init()
     return 1;
 }
 
-//  ========== app_nrf52_get_adc ===========================================================
+//  ========== app_nrf52_get_adc ==========================================================
 int16_t app_nrf52_get_adc()
 {
-    int16_t velocity;       // converted voltage value in mV
-    int8_t ret;
+    int32_t velocity;       // converted voltage value in mV
+    int32_t average_mv;     // average on 100 samples
+    int ret;
     
     // trigger an ADC read and store the result in the configured buffer
     ret = adc_read(adc_channel.dev, &sequence);
@@ -61,11 +63,10 @@ int16_t app_nrf52_get_adc()
 	    printk("failed to read raw ADC value. error: %d\n", ret);
 	    return 0;
     }
-
-    printk("raw adc value: %d\n", buf);
+    sequence.calibrate = false;
 
     // convert the raw ADC reading into a voltage value (in millivolts)
-    velocity = (buf * ADC_FULL_SCALE_MV) / ADC_RESOLUTION;
-    printk("velocity: %d mV\n", velocity);
+    velocity = ((int32_t)buf * ADC_FULL_SCALE_MV) / ADC_RESOLUTION;
+
     return (int16_t)velocity;
 }
